@@ -16,10 +16,10 @@
 
 import init, { build, build_step, limits as wasmLimits, assess } from "./pkg/gears2.js";
 import { DEFAULTS, OPTIONAL } from "./defaults.js";
+import { sameGears, settingsText, VERSION } from "./settings.js";
 import { stlBytes } from "./stl.js";
 
-export { DEFAULTS };
-export const VERSION = "0.1.0"; // keep equal to the version in Cargo.toml
+export { DEFAULTS, VERSION };
 
 export class GearError extends Error {
   constructor(message) {
@@ -85,6 +85,37 @@ export function options(given = {}) {
   return o;
 }
 
+// The options as the text of a gear settings file (see settings.js), which
+// parseSettings() and the page's "Load Gear Settings" read.
+export function settings(given) {
+  return settingsText(options(given));
+}
+
+// The options in a gear settings file's text, for any function here:
+//   await gears.stl(gears.parseSettings(text))
+// Only the ones the file sets. Throws a GearError for a bad line, or a file
+// from an incompatible version (see settings.js).
+export function parseSettings(text) {
+  const given = {};
+  let version = null;
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.replace(/#.*/, "").trim();
+    if (!line) return;
+    const [, name, , value] = line.match(/^([^:]*?)\s*:\s*(["']?)(.*)\2$/) || [];
+    if (name === undefined) throw new GearError(`Line ${i + 1} needs a name and a value, like "module: 2".`);
+    if (name === "gears2 version") { version = value; return; }
+    try {
+      // the page also takes decimal commas
+      given[name] = options({ [name]: value.replace(",", ".") })[name];
+    } catch (e) {
+      throw new GearError(`Line ${i + 1}: ${e.message}`);
+    }
+  });
+  if (version === null) throw new GearError('It has no "gears2 version" line, so it may not be a gear settings file.');
+  if (!sameGears(version)) throw new GearError(`It was saved by gears2 version ${version}; this is version ${VERSION}.`);
+  return given;
+}
+
 function fail(result) {
   if (result && result.error) throw new GearError(result.error);
   return result;
@@ -102,16 +133,21 @@ export async function generate(given) {
   return fail(build(o));
 }
 
-// A binary STL file of all the parts, as a Uint8Array.
-export async function stl(given) {
-  return stlBytes((await generate(given)).parts);
+// A binary STL file of all the parts, as a Uint8Array. With settings: true,
+// { stl, settings }: the same, and its gear settings file's text.
+export async function stl(given, { settings = false } = {}) {
+  const o = options(given);
+  const bytes = stlBytes((await generate(o)).parts);
+  return settings ? { stl: bytes, settings: settingsText(o) } : bytes;
 }
 
-// A STEP file (exact solids, an assembly of the parts) as text.
-export async function step(given) {
+// A STEP file (exact solids, an assembly of the parts) as text. With
+// settings: true, { step, settings }.
+export async function step(given, { settings = false } = {}) {
   const o = options(given);
   await load();
-  return fail(build_step(o)).text;
+  const { text } = fail(build_step(o));
+  return settings ? { step: text, settings: settingsText(o) } : text;
 }
 
 // The limits on values that follow from the others: { name: [min, max] },

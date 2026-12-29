@@ -4,14 +4,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { stlBlob, stlBytes } from "./stl.js";
-import { options as checkOptions, GearError } from "./api.js";
-import { DEFAULTS } from "./defaults.js";
+import { options as checkOptions, parseSettings as parseSettingsFile, GearError } from "./api.js";
+import { DEFAULTS, KINDS } from "./defaults.js";
+import { sameGears, settingsText, VERSION } from "./settings.js";
 
 // ------------------------------------------------------------------ options
 //
-// Every option, in the order shown. `kinds` limits a field to some gear
-// types; `optional` fields may be left blank for the default shown as the
-// placeholder; `whole` fields take whole numbers.
+// Every option, in the order shown. `optional` fields may be left blank for
+// the default shown as the placeholder; `whole` fields take whole numbers.
 
 const SECTIONS = [
   {
@@ -44,7 +44,7 @@ const SECTIONS = [
         } },
       { name: "height", label: "Tooth height", unit: "mm", optional: "auto",
         help: () => `How far each tooth reaches into its mate: half of it above the pitch circle (see Module), half below. The gaps go a root gap deeper. Leave blank for the standard 2 × module${now(toothHeight())}.` },
-      { name: "backlash", label: "Backlash", unit: "mm", kinds: ["spur", "ring", "planetary"],
+      { name: "backlash", label: "Backlash", unit: "mm",
         help: "Play between meshing teeth: hold one gear, and the other can rock back and forth by this much, measured along its pitch circle (see Module). Leaves room for printing tolerances; 0.1–0.3 mm is typical." },
       { name: "clearance", label: "Root gap", unit: "mm", optional: "auto",
         help: () => `Space between a tooth tip and the bottom of the gap it enters, so tips never touch bottom. Leave blank for the standard module ÷ 4${now(rootGap())}.` },
@@ -62,22 +62,22 @@ const SECTIONS = [
           planetary: "A planetary set: a sun gear in the middle, planets around it and a ring gear outside, all meshing together and positioned ready to assemble.",
           bevel: "A bevel pair: two gears on cones whose shafts meet at an angle. A bevel gear only meshes with the partner it was made with, so both are made together.",
         } },
-      { name: "teeth", label: "Teeth", whole: true, kinds: ["spur", "bevel"], labels: { bevel: "Gear 1 teeth" },
+      { name: "teeth", label: "Teeth", whole: true, labels: { bevel: "Gear 1 teeth" },
         helps: { bevel: "Teeth on gear 1 (blue in the preview)." },
         help: "Number of teeth. The gear set sets the smallest number allowed (shown below)." },
-      { name: "ring_teeth", label: "Teeth", whole: true, kinds: ["ring"],
+      { name: "ring_teeth", label: "Teeth", whole: true,
         help: "Number of teeth. The gear set sets the smallest number allowed (shown below)." },
-      { name: "teeth2", label: "Gear 2 teeth", whole: true, kinds: ["bevel"],
+      { name: "teeth2", label: "Gear 2 teeth", whole: true,
         help: "Teeth on gear 2 (green in the preview). Together with the shaft angle, the two tooth counts set how steeply each gear's teeth slope." },
-      { name: "shaft_angle", label: "Shaft angle", unit: "°", kinds: ["bevel"],
+      { name: "shaft_angle", label: "Shaft angle", unit: "°",
         help: "Angle between the two gears' shafts, which meet at a point. 90° is a right angle." },
-      { name: "sun_teeth", label: "Sun teeth", whole: true, kinds: ["planetary"],
+      { name: "sun_teeth", label: "Sun teeth", whole: true,
         help: "Teeth on the sun gear in the middle. The ring gets sun + 2 × planet teeth." },
-      { name: "planet_teeth", label: "Planet teeth", whole: true, kinds: ["planetary"],
+      { name: "planet_teeth", label: "Planet teeth", whole: true,
         help: "Teeth on each planet gear." },
-      { name: "planets", label: "Planets", whole: true, kinds: ["planetary"],
+      { name: "planets", label: "Planets", whole: true,
         help: "Number of planet gears, spaced evenly. Sun teeth + ring teeth must be divisible by this, and the planets must fit side by side." },
-      { name: "face_width", label: "Face width", unit: "mm", kinds: ["bevel"],
+      { name: "face_width", label: "Face width", unit: "mm",
         help: () => {
           const toe = bevelToe(), w = num("face_width", NaN);
           const reach = w / (1 - toe); // outer end of the teeth to where the shafts meet
@@ -85,22 +85,22 @@ const SECTIONS = [
             "toward the inner end, all the way to the point where the two shafts meet. A typical face width is at most " +
             `a third of the way from the outer edge to that point${now(reach / 3, "here: ")}.`;
         } },
-      { name: "width", label: "Face width", unit: "mm", kinds: ["spur", "ring", "planetary"],
+      { name: "width", label: "Face width", unit: "mm",
         help: "Height of the part with full teeth, along the axis. The chamfers are added below and above it." },
-      { name: "bore", label: "Bore", unit: "mm", kinds: ["spur", "planetary", "bevel"], labels: { planetary: "Sun bore", bevel: "Gear 1 bore" },
+      { name: "bore", label: "Bore", unit: "mm", labels: { planetary: "Sun bore", bevel: "Gear 1 bore" },
         help: "Diameter of the hole through the middle for a shaft. 0 for none.",
         helps: { bevel: "Diameter of the hole through gear 1 for its shaft. 0 for none." } },
-      { name: "bore2", label: "Gear 2 bore", unit: "mm", kinds: ["bevel"],
+      { name: "bore2", label: "Gear 2 bore", unit: "mm",
         help: "Diameter of the hole through gear 2 for its shaft. 0 for none." },
-      { name: "backlash_inner", label: "Backlash at inner end", unit: "mm", optional: "auto", kinds: ["bevel"],
+      { name: "backlash_inner", label: "Backlash at inner end", unit: "mm", optional: "auto",
         help: () => "Play between meshing teeth (hold one gear, and the other can rock back and forth by this much), measured along the pitch circle (see Module) at the inner end of the teeth, where it is smallest; it grows toward the outer end. Set this or the outer end's, and leave the other blank" +
           (blank("backlash_inner") ? `${now(num("backlash_outer", NaN) * bevelToe())}.` : ".") },
-      { name: "backlash_outer", label: "Backlash at outer end", unit: "mm", optional: "auto", kinds: ["bevel"],
+      { name: "backlash_outer", label: "Backlash at outer end", unit: "mm", optional: "auto",
         help: () => "Play between meshing teeth, measured along the pitch circle (see Module) at the outer end of the teeth, where it is largest. Set this or the inner end's, and leave the other blank" +
           (blank("backlash_outer") ? `${now(num("backlash_inner", NaN) / bevelToe())}.` : ".") },
-      { name: "planet_bore", label: "Planet bore", unit: "mm", kinds: ["planetary"],
+      { name: "planet_bore", label: "Planet bore", unit: "mm",
         help: "Diameter of the hole through each planet. 0 for none." },
-      { name: "rim", label: "Ring outer diameter", unit: "mm", kinds: ["ring", "planetary"],
+      { name: "rim", label: "Ring outer diameter", unit: "mm",
         help: "Diameter of the ring gear's smooth outside. It must leave a wall around the bottoms of the tooth gaps." },
       { name: "hand", label: "Twist direction", select: [["1", "Counterclockwise"], ["-1", "Clockwise"]],
         help: "Which way the lower half of the herringbone teeth (see Helix angle) turns going up, seen from above.",
@@ -110,11 +110,11 @@ const SECTIONS = [
           planetary: "Which way the lower half of the sun's herringbone teeth (see Helix angle) turns going up, seen from above. The planets and the ring get the matching directions automatically.",
           bevel: "With gear 1 standing on its flat back: which way the outer half of its herringbone teeth (see Helix angle) turns going up toward the inner end, seen from above. Gear 2 gets the matching direction automatically.",
         } },
-      { name: "end_bottom", label: "Bottom chamfer", unit: "mm", optional: "auto", kinds: ["spur", "ring", "planetary"],
+      { name: "end_bottom", label: "Bottom chamfer", unit: "mm", optional: "auto",
         help: () => chamferHelp("below") },
-      { name: "end_top", label: "Top chamfer", unit: "mm", optional: "auto", kinds: ["spur", "ring", "planetary"],
+      { name: "end_top", label: "Top chamfer", unit: "mm", optional: "auto",
         help: () => chamferHelp("above") },
-      { name: "layout", label: "STL layout", select: [["assembled", "Assembled"], ["print", "Ready to print"]], kinds: ["bevel"],
+      { name: "layout", label: "STL layout", select: [["assembled", "Assembled"], ["print", "Ready to print"]],
         help: "Assembled: the two gears in place, meshing. Ready to print: each gear standing on its flat back, side by side." },
     ],
   },
@@ -139,8 +139,10 @@ const SECTIONS = [
     ],
   },
 ];
-// Starting values (blank for auto), shared with the API: see defaults.js.
+// Starting values (blank for auto) and the gear types each field is for
+// (`kinds`, left out for all), shared with the API: see defaults.js.
 for (const f of SECTIONS.flatMap((s) => s.fields)) {
+  f.kinds = KINDS[f.name];
   if (DEFAULTS[f.name] != null) f.value = String(DEFAULTS[f.name]);
 }
 
@@ -1471,7 +1473,7 @@ const stepRequests = new Map(); // worker request id (negative) -> resolve
 let stepRequestId = 0;
 
 window.gears = {
-  get version() { return VERSION; }, // declared further down
+  version: VERSION,
   defaults: { ...DEFAULTS },
   // The page's settings, in the API's form (null for auto).
   get() {
@@ -1500,23 +1502,31 @@ window.gears = {
   },
   // The current settings' build: { ok: true, info } or { ok: false, error }.
   result: () => settled(),
-  // The STL of the current settings, as a Uint8Array.
-  async stl() {
+  // The current settings as a gear settings file's text, and the options in
+  // such a text, for set().
+  settings: () => settingsText(settingsObject().values),
+  parseSettings: parseSettingsFile,
+  // The STL of the current settings, as a Uint8Array; with settings: true,
+  // { stl, settings }, the second its gear settings file's text.
+  async stl({ settings = false } = {}) {
     const r = await settled();
     if (!r.ok) throw new GearError(r.error);
-    return stlBytes(current.parts);
+    const bytes = stlBytes(current.parts);
+    return settings ? { stl: bytes, settings: settingsText(current.params) } : bytes;
   },
-  // The STEP file of the current settings, as text.
-  async step() {
+  // The STEP file of the current settings, as text; with settings: true,
+  // { step, settings }.
+  async step({ settings = false } = {}) {
     const r = await settled();
     if (!r.ok) throw new GearError(r.error);
+    const { params } = current;
     const id = -++stepRequestId;
     const msg = await new Promise((resolve) => {
       stepRequests.set(id, resolve);
-      worker.postMessage({ id, params: current.params, step: true });
+      worker.postMessage({ id, params, step: true });
     });
     if (!msg.text) throw new GearError(msg.message);
-    return msg.text;
+    return settings ? { step: msg.text, settings: settingsText(params) } : msg.text;
   },
 };
 
@@ -1555,45 +1565,11 @@ function stepDone(msg) {
 
 // ---------------------------------------------------------- settings files
 //
-// A settings file describes one gear, as plain text, one setting per line:
-//
-//   gears2 version: 0.1.0
-//   kind: planetary
-//   module: 2
-//   height: auto
-//   hand: counterclockwise
-//
-// Only the settings this kind of gear uses are written. When reading, a
-// setting that's left out takes its default value, blank lines and anything
-// after "#" are ignored, and quotes around a value are optional. A file with
-// problems (bad lines, another version or none) isn't loaded, but "Load
+// The format is described in settings.js, which also writes them. A file with
+// problems (bad lines, an incompatible version or none) isn't loaded, but "Load
 // valid settings" takes its good lines; a bad line's setting takes its default.
 
-const VERSION = "0.1.0"; // keep equal to the version in Cargo.toml
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
-
-// A choice is written by its value, or by its name when the value is a number.
-const choiceText = (input) => {
-  const option = input.options[input.selectedIndex];
-  return /^-?\d/.test(option.value) ? option.textContent.toLowerCase() : option.value;
-};
-
-function settingsText() {
-  const kind = inputs.kind.value;
-  const lines = [`gears2 version: ${VERSION}`];
-  // the kind first, since it decides which settings follow
-  for (const f of [FIELDS.find((f) => f.name === "kind"), ...FIELDS.filter((f) => f.name !== "kind")]) {
-    if (f.kinds && !f.kinds.includes(kind)) continue;
-    const input = inputs[f.name];
-    const entry = rows[f.name];
-    let value;
-    if (input.tagName === "SELECT") value = choiceText(input);
-    else if (entry.auto && entry.auto.checked) value = "auto";
-    else value = input.value.trim();
-    lines.push(`${f.name}: ${value}`);
-  }
-  return lines.join("\n") + "\n";
-}
 
 // The same checks as readOptions, plus the angle limits. Returns the number,
 // or a problem as text.
@@ -1649,7 +1625,7 @@ function parseSettings(text) {
   });
   const invalid = errors.length > 0; // problems with the settings themselves
   if (version === null) errors.unshift('It has no "gears2 version" line, so it may not be a gear settings file.');
-  else if (version !== VERSION) errors.unshift(`It was saved by gears2 version ${version}; this is version ${VERSION}.`);
+  else if (!sameGears(version)) errors.unshift(`It was saved by gears2 version ${version}; this is version ${VERSION}.`);
   return { values, names, errors, invalid };
 }
 
@@ -1659,7 +1635,7 @@ const importChoices = document.getElementById("import-choices");
 const fileButtons = document.getElementById("file-buttons");
 let pendingImport = null; // a settings file with problems, for "Load valid settings"
 document.getElementById("save-settings").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([settingsText()], { type: "text/plain" }));
+  const url = URL.createObjectURL(new Blob([settingsText(settingsObject().values)], { type: "text/plain" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = `${inputs.kind.value}_gear_settings.txt`;

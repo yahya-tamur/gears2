@@ -1,6 +1,6 @@
 [package]
 name = "gears2"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Herringbone spur, ring and planetary gears as closed triangle meshes (STL), for the browser via WebAssembly."
 

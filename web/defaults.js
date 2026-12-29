@@ -46,3 +46,26 @@ export const OPTIONAL = new Set([
   "height", "clearance", "fillet_radius", "backlash_inner", "backlash_outer",
   "end_bottom", "end_top", "fillet_deviation",
 ]);
+
+// The kinds of gear each option is for; options not listed are for all.
+export const KINDS = {
+  backlash: ["spur", "ring", "planetary"],
+  teeth: ["spur", "bevel"],
+  ring_teeth: ["ring"],
+  teeth2: ["bevel"],
+  shaft_angle: ["bevel"],
+  sun_teeth: ["planetary"],
+  planet_teeth: ["planetary"],
+  planets: ["planetary"],
+  face_width: ["bevel"],
+  width: ["spur", "ring", "planetary"],
+  bore: ["spur", "planetary", "bevel"],
+  bore2: ["bevel"],
+  backlash_inner: ["bevel"],
+  backlash_outer: ["bevel"],
+  planet_bore: ["planetary"],
+  rim: ["ring", "planetary"],
+  end_bottom: ["spur", "ring", "planetary"],
+  end_top: ["spur", "ring", "planetary"],
+  layout: ["bevel"],
+};

@@ -16,7 +16,7 @@ trap 'rm -rf "$stage"' EXIT
 # Copied file by file: web/pkg/.gitignore ignores everything, which npm would
 # honor too.
 mkdir -p "$stage/package/pkg"
-cp "$root"/web/{api.js,defaults.js,stl.js} "$stage/package/"
+cp "$root"/web/{api.js,defaults.js,settings.js,stl.js} "$stage/package/"
 cp "$root"/web/pkg/{gears2.js,gears2_bg.wasm} "$stage/package/pkg/"
 cp "$root/API.md" "$stage/package/README.md"
 cat > "$stage/package/package.json" <<EOF
