@@ -6,7 +6,9 @@
 //! - walls: for each outline piece, the piece scaled by the cone distance
 //!   rho and turned by the twist there, from the toe (R - face) to the middle
 //!   (sqrt(R (R - face))) and from there to the heel (R): a bicubic B-spline
-//!   surface each, from the exact sweep and its derivatives;
+//!   surface each, from the exact sweep and its derivatives (their edges on
+//!   the spheres are B-splines too, except the flanks' meridian parts:
+//!   circular arcs);
 //! - the heel and toe: a zone of the sphere of radius rho about the apex,
 //!   between the tooth outline (where the twist is 0) and the fold circle,
 //!   and inside the fold circle a flat face square to the axis;
@@ -37,12 +39,18 @@ fn reversed(lp: Vec<(usize, bool)>) -> Vec<(usize, bool)> {
     lp.into_iter().rev().map(|(e, fw)| (e, !fw)).collect()
 }
 
-/// A piece's point and derivative at t (the derivative by central
-/// differences: the spherical involute's is messy, and only ever used to
-/// build Hermite data, the same way for a surface and its edges).
+/// A piece's point and derivative at t. The spherical involute's derivative is
+/// by central differences (it's messy, and only ever used to build Hermite
+/// data, the same way for a surface and its edges). The other pieces' must be
+/// exact: a flank's meridian part ends where the involute starts, and
+/// differences across that point give a wrong speed.
 fn piece_at(p: &SphPiece, t: f64) -> (V3, V3) {
+    let q = p.at(t);
+    if let Some(spin) = p.spin() {
+        return (q, cross(spin, q));
+    }
     let h = 1e-6;
-    (p.at(t), scale(sub(p.at(t + h), p.at(t - h)), 1.0 / (2.0 * h)))
+    (q, scale(sub(p.at(t + h), p.at(t - h)), 1.0 / (2.0 * h)))
 }
 
 /// The exact solid of bevel_gear_mesh() (same arguments), B-splines within
@@ -94,11 +102,21 @@ pub fn bevel_gear_solid(pair: &BevelPair, which: usize, bore: f64, hand: i32, to
         let a = tw(rho);
         for i in 0..n {
             let p = pieces[i];
-            let curve = hermite_curve(&move |t: f64| {
-                let (q, d) = piece_at(&p, t);
-                (scale(turn(q, a), rho), scale(turn(d, a), rho))
-            }, &ts[i]);
-            h_edge[l][i] = solid.add_edge(w_vert[l][i], w_vert[l][(i + 1) % n], Curve::BSpline(curve));
+            // A flank's meridian part is written as the great circle it is, not
+            // as a spline: seen along the axis it's exactly straight, and
+            // Fusion drops some of such splines when projecting them into a
+            // sketch. It's short, so its wall's cubic matches the circle to
+            // far below any tolerance.
+            let curve = match (p, p.spin()) {
+                (SphPiece::Flank { .. }, Some(spin)) => {
+                    Curve::Arc { center: [0.0; 3], axis: turn(unit(spin), a), x_dir: unit(turn(p.at(0.0), a)), radius: rho, sweep: norm(spin) }
+                }
+                _ => Curve::BSpline(hermite_curve(&move |t: f64| {
+                    let (q, d) = piece_at(&p, t);
+                    (scale(turn(q, a), rho), scale(turn(d, a), rho))
+                }, &ts[i])),
+            };
+            h_edge[l][i] = solid.add_edge(w_vert[l][i], w_vert[l][(i + 1) % n], curve);
         }
     }
     let mut v_edge = vec![vec![0; n]; 2];

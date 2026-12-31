@@ -369,6 +369,21 @@ impl SphPiece {
         }
     }
 
+    /// For the pieces that turn at a constant rate about a fixed axis through
+    /// the apex (circles, and the meridian part of a flank, a great circle):
+    /// the axis times the angle turned as t goes from 0 to 1, so that the
+    /// derivative at a point q is exactly spin x q. None for an involute.
+    pub fn spin(&self) -> Option<V> {
+        match *self {
+            SphPiece::Flank { s0, s1, .. } if s0 <= 0.0 && s1 <= 0.0 => {
+                let q = self.at(0.0);
+                Some(scale(unit([q[1], -q[0], 0.0]), s1 - s0))
+            }
+            SphPiece::Flank { .. } => None,
+            SphPiece::Circle { center, sweep, .. } => Some(scale(center, sweep)),
+        }
+    }
+
     /// A small circle's length on the unit sphere (lands, root roundings);
     /// None for a flank.
     pub fn arc_length(&self) -> Option<f64> {

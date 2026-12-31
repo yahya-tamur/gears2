@@ -11,7 +11,7 @@
 //! tools/check_step.py), check that every solid is valid and closed, and
 //! compare a volume with the exact one.
 
-use gears2::bevel::{azimuth, bevel_pair_layout, rot_z, BevelPair};
+use gears2::bevel::{azimuth, bevel_pair_layout, rot_z, BevelPair, SphPiece};
 use gears2::bevel_step::{bevel_gear_solid, bevel_pair_assembly};
 use gears2::gear_step::{planetary_assembly, planetary_solids, ring_gear_solid, spur_gear_solid, DEFAULT_TOLERANCE};
 use gears2::gears::{GearSystem, Params, Piece};
@@ -340,6 +340,57 @@ fn bevel_solids_are_closed_and_exact() {
             }
         }
     }
+}
+
+/// The straight-looking parts of bevel flanks (meridians, below the base
+/// cone): circular arcs at the ends of the teeth, which project along the axis
+/// to straight lines, on walls of a single span along the outline.
+#[test]
+fn bevel_meridians_are_arcs() {
+    let mut found = 0;
+    for helix in [0.0, 30.0] {
+        let s = system(helix);
+        let pair = BevelPair::new(&s, [21, 30], PI / 2.0, 12.0, true).unwrap();
+        for which in 0..2 {
+            let solid = bevel_gear_solid(&pair, which, 8.0, 1, DEFAULT_TOLERANCE).unwrap();
+            let pieces = pair.outline_pieces(which);
+            let n = pieces.len();
+            for (i, p) in pieces.iter().enumerate() {
+                // spin: the exact derivative
+                if let Some(spin) = p.spin() {
+                    let h = 1e-5;
+                    let d = scale(sub(p.at(0.5 + h), p.at(0.5 - h)), 0.5 / h);
+                    assert!(norm(sub(gears2::step::cross(spin, p.at(0.5)), d)) < 1e-9, "gear {which}, piece {i}");
+                }
+                if !matches!(p, SphPiece::Flank { s0, s1, .. } if *s0 <= 0.0 && *s1 <= 0.0) {
+                    continue;
+                }
+                found += 1;
+                // the walls come first (toe half, heel half), and their edges
+                // on the spheres (toe, middle, heel)
+                for half in 0..2 {
+                    let Surface::BSpline { points, knots_v, .. } = &solid.faces[half * n + i].surface else { panic!("a wall isn't a B-spline") };
+                    assert_eq!(points.len(), 4, "gear {which}, piece {i}: more than one span");
+                    for (level, v) in [(half, knots_v[0]), (half + 1, *knots_v.last().unwrap())] {
+                        let c = &solid.edges[level * n + i].curve;
+                        assert!(matches!(c, Curve::Arc { .. }), "gear {which}, piece {i}: {c:?}");
+                        let (a, b) = c.range();
+                        let (from, to) = (c.at(a), c.at(b));
+                        for k in 0..=8 {
+                            let f = k as f64 / 8.0;
+                            let q = c.at(a + (b - a) * f);
+                            // straight, seen along the axis
+                            let off = (q[0] - from[0]) * (to[1] - from[1]) - (q[1] - from[1]) * (to[0] - from[0]);
+                            assert!(off.abs() / (to[0] - from[0]).hypot(to[1] - from[1]) < 1e-11, "gear {which}, piece {i}: {off}");
+                            // on the wall
+                            assert!(norm(sub(q, solid.faces[half * n + i].surface.at(f, v).unwrap())) < 1e-8, "gear {which}, piece {i}: off its wall");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(found > 0, "no meridians in the gears tested");
 }
 
 #[test]
