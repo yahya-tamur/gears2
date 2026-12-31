@@ -393,6 +393,45 @@ fn bevel_meridians_are_arcs() {
     assert!(found > 0, "no meridians in the gears tested");
 }
 
+/// Every edge spline keeps moving, also at its ends: where one stops (as an
+/// involute parametrized by its roll angle does at the base circle), a surface
+/// swept from it has no normal, and CAD programs fail to extrude it and join
+/// it to the gear.
+#[test]
+fn edge_splines_never_stop() {
+    let s = system(30.0);
+    let pair = BevelPair::new(&s, [21, 30], PI / 2.0, 12.0, true).unwrap();
+    for solid in [
+        spur_gear_solid(&s, 21, 8.0, 6.0, 1, 0.0, 0.0, DEFAULT_TOLERANCE).unwrap(),
+        ring_gear_solid(&s, 66, 6.0, 160.0, 1, 0.0, 0.0, DEFAULT_TOLERANCE).unwrap(),
+        bevel_gear_solid(&pair, 0, 8.0, 1, DEFAULT_TOLERANCE).unwrap(),
+        bevel_gear_solid(&pair, 1, 8.0, 1, DEFAULT_TOLERANCE).unwrap(),
+    ] {
+        for (i, e) in solid.edges.iter().enumerate() {
+            if let Curve::BSpline(b) = &e.curve {
+                for w in b.points.windows(2) {
+                    assert!(norm(sub(w[1], w[0])) > 1e-5, "edge {i}: control points {w:?} coincide");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bevel_piece_derivatives_match_their_points() {
+    let s = system(30.0);
+    let pair = BevelPair::new(&s, [21, 30], PI / 2.0, 12.0, true).unwrap();
+    for which in 0..2 {
+        for p in pair.outline_pieces(which) {
+            for i in 1..10 {
+                let (t, h) = (i as f64 / 10.0, 1e-5);
+                let d = scale(sub(p.at(t + h), p.at(t - h)), 0.5 / h);
+                assert!(norm(sub(p.derivative(t), d)) < 1e-6, "{p:?} at {t}: {:?}, numerically {d:?}", p.derivative(t));
+            }
+        }
+    }
+}
+
 #[test]
 fn bevel_pairs_are_placed_like_the_meshes() {
     let s = system(30.0);

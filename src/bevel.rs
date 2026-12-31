@@ -184,6 +184,28 @@ impl SphFlank {
         sph(theta, self.half_angle(theta))
     }
 
+    /// Derivative of at() by s. With b the base cone's angle and tau the
+    /// unrolled angle (s = tau^2 / 2; sin(tau) / tau is 1 at the base cone):
+    /// cos(theta) = cos(b) cos(tau), so
+    ///   dtheta/ds = cos(b) sin(tau) / (tau sin(theta)),
+    ///   d ev/ds = cos(b)^2 sin(tau)^2 / (tau sin(b) sin(theta)^2).
+    pub fn derivative(&self, s: f64) -> V {
+        let theta = self.theta_at(s);
+        let half = self.half_angle(theta);
+        let (st, ct) = theta.sin_cos();
+        let (dtheta, dhalf) = if s < 0.0 {
+            (1.0, 0.0)
+        } else {
+            let tau = (2.0 * s).sqrt();
+            let sinc = if tau == 0.0 { 1.0 } else { tau.sin() / tau };
+            let (sb, cb) = self.base.sin_cos();
+            (cb * sinc / st, -cb * cb * sinc * tau.sin() / (sb * st * st))
+        };
+        // of sph(theta, half) = (sin theta cos half, sin theta sin half, -cos theta)
+        let (sh, ch) = half.sin_cos();
+        [ct * ch * dtheta - st * sh * dhalf, ct * sh * dtheta + st * ch * dhalf, st * dtheta]
+    }
+
     /// Unit normal at s, tangent to the sphere, pointing into the air (toward
     /// larger azimuth, away from the tooth).
     pub fn normal(&self, s: f64) -> V {
@@ -323,10 +345,11 @@ pub fn sph_arc(center: V, start: V, end: V, dev: f64, ds: f64, outside: bool) ->
 /// BevelPair::outline_pieces), parametrized by t from 0 to 1.
 #[derive(Debug, Clone, Copy)]
 pub enum SphPiece {
-    /// A flank from s0 to s1, both on the involute (s >= 0: t linear in the
-    /// unrolled angle tau, s = tau^2 / 2, in which it is smooth even at the
-    /// base cone) or both on the meridian (s <= 0, t linear in s); mirrored
-    /// (y -> -y) if `mirrored`, then turned by `turn` about the axis.
+    /// A flank from s0 to s1 (t linear in s), both on the involute (s >= 0)
+    /// or both on the meridian (s <= 0); mirrored (y -> -y) if `mirrored`,
+    /// then turned by `turn` about the axis. In s the involute keeps moving
+    /// at the base cone; in the unrolled angle tau (s = tau^2 / 2) it would
+    /// stop there, and CAD programs reject surfaces swept from such curves.
     Flank { flank: SphFlank, s0: f64, s1: f64, mirrored: bool, turn: f64 },
     /// The small circle about `center` (unit), from `start` through `sweep`
     /// radians (counterclockwise about center).
@@ -355,17 +378,22 @@ impl SphPiece {
     pub fn at(&self, t: f64) -> V {
         match *self {
             SphPiece::Flank { flank, s0, s1, mirrored, turn } => {
-                let s = if s0 >= 0.0 && s1 >= 0.0 {
-                    let (a, b) = ((2.0 * s0).sqrt(), (2.0 * s1).sqrt());
-                    let tau = a + (b - a) * t;
-                    tau * tau / 2.0
-                } else {
-                    s0 + (s1 - s0) * t
-                };
+                let s = s0 + (s1 - s0) * t;
                 let p = flank.at(s);
                 rot_z(if mirrored { mirror(p) } else { p }, turn)
             }
             SphPiece::Circle { center, start, sweep } => rotate_about(start, center, sweep * t),
+        }
+    }
+
+    /// The derivative d/dt at t: exact, from inside the piece at its ends.
+    pub fn derivative(&self, t: f64) -> V {
+        match *self {
+            SphPiece::Flank { flank, s0, s1, mirrored, turn } if s0.min(s1) >= 0.0 => {
+                let d = scale(flank.derivative((s0 + (s1 - s0) * t).max(0.0)), s1 - s0);
+                rot_z(if mirrored { mirror(d) } else { d }, turn)
+            }
+            _ => cross(self.spin().unwrap(), self.at(t)),
         }
     }
 

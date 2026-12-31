@@ -48,7 +48,9 @@ def main():
         free = ShapeAnalysis_FreeBounds(solid)
         open_edges = count(free.GetClosedWires(), TopAbs_EDGE) + count(free.GetOpenWires(), TopAbs_EDGE)
         props = GProp_GProps()
-        BRepGProp.VolumeProperties_s(solid, props)
+        # to a relative accuracy: the default integration is too coarse for
+        # splines with short spans
+        BRepGProp.VolumeProperties_s(solid, props, 1e-6, False)
         vol = props.Mass()
         line = f"solid {i}: {count(solid, TopAbs_FACE)} faces, valid {valid}, free edges {open_edges}, volume {vol:.4f}"
         if i < len(expected):

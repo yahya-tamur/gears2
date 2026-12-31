@@ -212,10 +212,10 @@ pub fn arc_points(center: P, start: P, end: P, max_deviation: f64, ds: f64, outs
 pub enum Piece {
     /// A flank from arc length s0 to s1, both on the involute (s >= 0) or
     /// both on the radial line below it (s <= 0), mirrored across the x axis
-    /// if `mirrored`, then turned by `turn` about the origin. On the
-    /// involute, t is linear in the roll angle phi = tan(a) (s = r_base
-    /// phi^2 / 2), in which the involute is smooth even at the base circle;
-    /// on the radial line, linear in s.
+    /// if `mirrored`, then turned by `turn` about the origin. t is linear
+    /// in s, in which the involute keeps moving at the base circle; in the
+    /// roll angle phi = tan(a) (s = r_base phi^2 / 2) it would stop there,
+    /// and CAD programs reject surfaces swept from such curves.
     Flank { flank: Flank, s0: f64, s1: f64, mirrored: bool, turn: f64 },
     /// A circular arc from angle a0 to a1 (radians, the short way).
     Arc { center: P, radius: f64, a0: f64, a1: f64 },
@@ -247,15 +247,7 @@ impl Piece {
     pub fn at(&self, t: f64) -> (P, P) {
         match *self {
             Piece::Flank { flank, s0, s1, mirrored, turn } => {
-                // s and ds/dt
-                let (s, speed) = if s0 >= 0.0 && s1 >= 0.0 {
-                    let phi = |s: f64| (2.0 * s / flank.r_base).sqrt();
-                    let (p0, p1) = (phi(s0), phi(s1));
-                    let p = p0 + (p1 - p0) * t;
-                    (flank.r_base * p * p / 2.0, flank.r_base * p * (p1 - p0))
-                } else {
-                    (s0 + (s1 - s0) * t, s1 - s0)
-                };
+                let (s, speed) = (s0 + (s1 - s0) * t, s1 - s0);
                 let (p, d) = (flank.at(s).0, flank.tangent(s));
                 let d = (d.0 * speed, d.1 * speed);
                 let (p, d) = if mirrored { (mirror(p), mirror(d)) } else { (p, d) };

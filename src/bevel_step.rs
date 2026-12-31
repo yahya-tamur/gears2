@@ -20,7 +20,7 @@
 use crate::bevel::{sph, BevelPair, SphPiece};
 use crate::gear_step::{check_tolerance, Assembly};
 use crate::gears::{GearError, GearSystem, Result};
-use crate::step::{add, cross, dot, hermite_breaks, hermite_curve, hermite_surface, norm, scale, sub, unit, Curve, Face, Placement, Solid, Surface, V3};
+use crate::step::{add, cross, dot, hermite_breaks, hermite_curve, hermite_surface, norm, scale, unit, Curve, Face, Placement, Solid, Surface, V3};
 
 const Z: V3 = [0.0, 0.0, 1.0];
 
@@ -39,18 +39,9 @@ fn reversed(lp: Vec<(usize, bool)>) -> Vec<(usize, bool)> {
     lp.into_iter().rev().map(|(e, fw)| (e, !fw)).collect()
 }
 
-/// A piece's point and derivative at t. The spherical involute's derivative is
-/// by central differences (it's messy, and only ever used to build Hermite
-/// data, the same way for a surface and its edges). The other pieces' must be
-/// exact: a flank's meridian part ends where the involute starts, and
-/// differences across that point give a wrong speed.
+/// A piece's point and derivative at t.
 fn piece_at(p: &SphPiece, t: f64) -> (V3, V3) {
-    let q = p.at(t);
-    if let Some(spin) = p.spin() {
-        return (q, cross(spin, q));
-    }
-    let h = 1e-6;
-    (q, scale(sub(p.at(t + h), p.at(t - h)), 1.0 / (2.0 * h)))
+    (p.at(t), p.derivative(t))
 }
 
 /// The exact solid of bevel_gear_mesh() (same arguments), B-splines within
